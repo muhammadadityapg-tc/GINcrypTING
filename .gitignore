@@ -1,0 +1,23 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+venv/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# Encrypted test files
+*.enc
+
+# Build and distribution
+build/
+dist/
+*.spec
+
+# Test and temporary files
+.pytest_cache/
+.coverage
