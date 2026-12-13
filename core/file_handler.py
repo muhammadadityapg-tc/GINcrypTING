@@ -2,6 +2,7 @@ import os
 import struct
 import tempfile
 import secrets
+import json
 
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from core.file_format import (
     create_v2_header,
     parse_file_header,
     parse_v2_header,
+    get_original_filename,
     DEFAULT_CHUNK_SIZE,
     MAGIC,
 )
@@ -101,6 +103,56 @@ def _read_v2_header(file):
     return parsed_header, salt, nonce_prefix, chunk_size
 
 
+def get_original_filename_from_file(input_path: str):
+    """
+    Read the original filename stored in an encrypted file.
+
+    Returns None for V1 files and older V2 files without filename metadata.
+    """
+
+    input_file = Path(input_path)
+
+    if not input_file.is_file():
+        raise FileNotFoundError("Encrypted file not found.")
+
+    with input_file.open("rb") as source:
+
+        prefix = _read_exact(source, 8)
+
+        if prefix[:4] != MAGIC:
+            raise ValueError("Not a GINcrypTING encrypted file.")
+
+        header_length = struct.unpack(">I", prefix[4:8])[0]
+
+        if not 0 < header_length <= 65536:
+            raise ValueError("Invalid file header.")
+
+        metadata_bytes = _read_exact(source, header_length)
+
+        header = prefix + metadata_bytes
+
+        try:
+            metadata = json.loads(metadata_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("Invalid file metadata.")
+
+        if not isinstance(metadata, dict):
+            raise ValueError("Invalid file metadata.")
+
+        version = metadata.get("version")
+
+        if version == 1:
+            return None
+
+        if version != 2:
+            raise ValueError("Unsupported file version.")
+
+        # Validate the complete V2 header.
+        parse_v2_header(header)
+
+        return get_original_filename(header)
+
+
 def _atomic_write(output_file: Path, writer):
     """
     Write output to a temporary file.
@@ -164,7 +216,8 @@ def encrypt_file(
     header = create_v2_header(
         salt,
         nonce_prefix,
-        DEFAULT_CHUNK_SIZE
+        DEFAULT_CHUNK_SIZE,
+        original_filename=input_file.name
     )
 
     aesgcm = AESGCM(key)
@@ -451,13 +504,14 @@ def decrypt_file(
 
         metadata_bytes = _read_exact(source, header_length)
 
-        import json
-
         try:
             metadata = json.loads(
                 metadata_bytes.decode("utf-8")
             )
         except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("Invalid file metadata.")
+
+        if not isinstance(metadata, dict):
             raise ValueError("Invalid file metadata.")
 
         version = metadata.get("version")

@@ -9,6 +9,7 @@ venv/
 # Environment variables and secrets
 .env
 .env.*
+!.env.example
 
 # Encrypted test files
 *.enc
@@ -21,3 +22,7 @@ dist/
 # Test and temporary files
 .pytest_cache/
 .coverage
+
+# Operating system
+.DS_Store
+Thumbs.db
